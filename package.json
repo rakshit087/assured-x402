@@ -20,9 +20,11 @@
     "demo": "concurrently \"pnpm run settlement\" \"pnpm run seller:honest\" \"pnpm run seller:rug\" \"pnpm run explorer\""
   },
   "devDependencies": {
+    "@nomicfoundation/hardhat-network-helpers": "1.1.2",
     "hardhat": "2.22.17",
     "@nomicfoundation/hardhat-toolbox": "5.0.0",
     "@openzeppelin/contracts": "5.0.2",
+    "chai": "4.5.0",
     "dotenv": "16.4.5",
     "concurrently": "8.2.2",
     "solc": "0.8.24"
