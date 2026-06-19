@@ -29,6 +29,12 @@ interface IReputationTierLens {
     function getTier(uint256 agentId) external view returns (Tier);
 }
 
+interface IIdentityRegistry {
+    function getAgentWallet(
+        uint256 agentId
+    ) external view returns (address);
+}
+
 interface IValidationRegistry {
     function isValidationComplete(
         bytes32 requestHash
@@ -77,6 +83,7 @@ contract AssuredEscrow is ReentrancyGuard {
     uint8 public constant VALIDATION_PASS_SCORE = 100;
 
     IERC20 public immutable usdc;
+    IIdentityRegistry public immutable identity;
     IValidationRegistry public immutable validation;
     IReputationTierLens public immutable tierLens;
     address public immutable feeReceiver;
@@ -96,7 +103,11 @@ contract AssuredEscrow is ReentrancyGuard {
     event Refunded(bytes32 indexed paymentId, uint256 amount);
 
     error InvalidStatus();
-    error InvalidProviderWallet();
+    error InvalidAddress();
+    error InvalidAmount();
+    error InvalidPaymentId();
+    error InvalidRequestHash();
+    error AgentWalletNotSet();
     error DeadlineNotFuture();
     error AmountTooLarge();
     error FeeTooHigh();
@@ -109,14 +120,23 @@ contract AssuredEscrow is ReentrancyGuard {
 
     constructor(
         IERC20 usdc_,
+        IIdentityRegistry identity_,
         IValidationRegistry validation_,
         IReputationTierLens tierLens_,
         address feeReceiver_,
         uint16 feeBps_
     ) {
         if (feeBps_ > 500) revert FeeTooHigh();
+        if (
+            address(usdc_) == address(0) ||
+            address(identity_) == address(0) ||
+            address(validation_) == address(0) ||
+            address(tierLens_) == address(0) ||
+            feeReceiver_ == address(0)
+        ) revert InvalidAddress();
 
         usdc = usdc_;
+        identity = identity_;
         validation = validation_;
         tierLens = tierLens_;
         feeReceiver = feeReceiver_;
@@ -134,14 +154,18 @@ contract AssuredEscrow is ReentrancyGuard {
         bytes32 s,
         bytes32 paymentId,
         uint256 providerAgentId,
-        address providerWallet,
         bytes32 requestHash,
         uint40 deadline
     ) external nonReentrant {
         if (payments[paymentId].status != Status.NONE) revert InvalidStatus();
-        if (providerWallet == address(0)) revert InvalidProviderWallet();
+        if (value == 0) revert InvalidAmount();
+        if (paymentId == bytes32(0)) revert InvalidPaymentId();
+        if (requestHash == bytes32(0)) revert InvalidRequestHash();
         if (deadline <= block.timestamp) revert DeadlineNotFuture();
         if (value > type(uint96).max) revert AmountTooLarge();
+
+        address providerWallet = identity.getAgentWallet(providerAgentId);
+        if (providerWallet == address(0)) revert AgentWalletNotSet();
 
         IReputationTierLens.Tier tier = tierLens.getTier(providerAgentId);
         uint40 disputeWindow = tier == IReputationTierLens.Tier.TRUSTED

@@ -100,6 +100,7 @@ async function main() {
   const tierLens = await deploy("ReputationTierLens", [reputation.address]);
   const escrow = await deploy("AssuredEscrow", [
     usdc.address,
+    identity.address,
     validation.address,
     tierLens.address,
     feeReceiver,

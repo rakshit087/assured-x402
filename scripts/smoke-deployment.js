@@ -70,6 +70,11 @@ async function main() {
   );
   assertEqual(await escrow.usdc(), usdcAddress, "AssuredEscrow USDC");
   assertEqual(
+    await escrow.identity(),
+    identityAddress,
+    "AssuredEscrow identity",
+  );
+  assertEqual(
     await escrow.validation(),
     validationAddress,
     "AssuredEscrow validation",
