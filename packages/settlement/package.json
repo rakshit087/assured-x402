@@ -1,0 +1,9 @@
+{
+  "name": "@assured-x402/settlement",
+  "version": "0.1.0",
+  "main": "index.js",
+  "dependencies": {
+    "ethers": "^6.0.0",
+    "express": "^4.18.0"
+  }
+}

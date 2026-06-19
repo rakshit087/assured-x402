@@ -1,19 +1,26 @@
 {
   "name": "assured-x402",
-  "version": "1.0.0",
-  "description": "",
-  "license": "ISC",
-  "author": "",
-  "type": "commonjs",
-  "main": "index.js",
+  "private": true,
+  "workspaces": ["packages/*"],
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "compile":        "hardhat compile",
+    "test":           "hardhat test",
+    "node":           "hardhat node",
+    "deploy:local":   "hardhat run scripts/deploy.js --network localhost",
+    "deploy:fuji":    "hardhat run scripts/deploy.js --network fuji",
+    "deploy:mainnet": "hardhat run scripts/deploy.js --network avalanche",
+    "settlement":     "node packages/settlement/index.js",
+    "seller:honest":  "node packages/seller/honest.js",
+    "seller:rug":     "node packages/seller/rug.js",
+    "buyer":          "node packages/buyer/index.js",
+    "explorer":       "node packages/explorer/server.js",
+    "demo":           "concurrently \"npm run settlement\" \"npm run seller:honest\" \"npm run seller:rug\" \"npm run explorer\""
   },
   "devDependencies": {
-    "@nomicfoundation/hardhat-toolbox": "^7.0.0",
-    "@openzeppelin/contracts": "^5.6.1",
-    "concurrently": "^10.0.3",
-    "dotenv": "^17.4.2",
-    "hardhat": "^3.9.0"
+    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
+    "@openzeppelin/contracts": "^5.0.0",
+    "concurrently": "^8.0.0",
+    "dotenv": "^17.0.0",
+    "hardhat": "^2.19.0"
   }
 }
