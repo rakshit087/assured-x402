@@ -12,6 +12,7 @@
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:fuji": "hardhat run scripts/deploy.js --network fuji",
     "deploy:mainnet": "hardhat run scripts/deploy.js --network avalanche",
+    "smoke:local": "hardhat run scripts/smoke-deployment.js --network localhost",
     "settlement": "node packages/settlement/index.js",
     "seller:honest": "node packages/seller/honest.js",
     "seller:rug": "node packages/seller/rug.js",
