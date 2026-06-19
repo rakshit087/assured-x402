@@ -1,0 +1,13 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install *)",
+      "Bash(npm audit *)",
+      "Bash(npm show *)",
+      "mcp__context7__query-docs",
+      "Bash(npm run *)",
+      "Bash(npm info *)",
+      "Bash(git remote *)"
+    ]
+  }
+}
