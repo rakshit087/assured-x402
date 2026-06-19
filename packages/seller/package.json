@@ -1,0 +1,11 @@
+{
+  "name": "@assured-x402/seller",
+  "version": "0.1.0",
+  "dependencies": {
+    "hono": "^4.6.0",
+    "ethers": "^6.14.0",
+    "@x402/core": "^2.0.0",
+    "@x402/evm": "^2.0.0",
+    "@x402/hono": "^2.0.0"
+  }
+}

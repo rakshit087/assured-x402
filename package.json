@@ -1,26 +1,38 @@
 {
   "name": "assured-x402",
   "private": true,
-  "workspaces": ["packages/*"],
+  "packageManager": "pnpm@10.11.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "scripts": {
-    "compile":        "hardhat compile",
-    "test":           "hardhat test",
-    "node":           "hardhat node",
-    "deploy:local":   "hardhat run scripts/deploy.js --network localhost",
-    "deploy:fuji":    "hardhat run scripts/deploy.js --network fuji",
+    "compile": "hardhat compile",
+    "test": "hardhat test",
+    "node": "hardhat node",
+    "deploy:local": "hardhat run scripts/deploy.js --network localhost",
+    "deploy:fuji": "hardhat run scripts/deploy.js --network fuji",
     "deploy:mainnet": "hardhat run scripts/deploy.js --network avalanche",
-    "settlement":     "node packages/settlement/index.js",
-    "seller:honest":  "node packages/seller/honest.js",
-    "seller:rug":     "node packages/seller/rug.js",
-    "buyer":          "node packages/buyer/index.js",
-    "explorer":       "node packages/explorer/server.js",
-    "demo":           "concurrently \"npm run settlement\" \"npm run seller:honest\" \"npm run seller:rug\" \"npm run explorer\""
+    "settlement": "node packages/settlement/index.js",
+    "seller:honest": "node packages/seller/honest.js",
+    "seller:rug": "node packages/seller/rug.js",
+    "buyer": "node packages/buyer/index.js",
+    "explorer": "node packages/explorer/server.js",
+    "demo": "concurrently \"pnpm run settlement\" \"pnpm run seller:honest\" \"pnpm run seller:rug\" \"pnpm run explorer\""
   },
   "devDependencies": {
-    "@nomicfoundation/hardhat-toolbox": "^4.0.0",
-    "@openzeppelin/contracts": "^5.0.0",
-    "concurrently": "^8.0.0",
-    "dotenv": "^17.0.0",
-    "hardhat": "^2.19.0"
-  }
+    "hardhat": "2.22.17",
+    "@nomicfoundation/hardhat-toolbox": "5.0.0",
+    "@openzeppelin/contracts": "5.0.2",
+    "dotenv": "16.4.5",
+    "concurrently": "8.2.2",
+    "solc": "0.8.24"
+  },
+  "dependencies": {
+    "ethers": "6.13.4",
+    "viem": "2.21.55",
+    "@x402/core": "^2.0.0",
+    "@x402/evm": "^2.0.0",
+    "@x402/hono": "^2.0.0"
+  },
+  "type": "module"
 }

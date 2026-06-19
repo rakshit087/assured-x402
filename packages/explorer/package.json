@@ -1,0 +1,7 @@
+{
+  "name": "@assured-x402/explorer",
+  "version": "0.1.0",
+  "dependencies": {
+    "hono": "^4.6.0"
+  }
+}
