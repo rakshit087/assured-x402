@@ -1,0 +1,373 @@
+import { expect } from "chai";
+import hardhat from "hardhat";
+import { time } from "@nomicfoundation/hardhat-network-helpers";
+
+import { signReceiveAuthorization } from "./helpers.js";
+
+const { ethers } = hardhat;
+
+describe("AssuredEscrow settlement", function () {
+  async function deployFixture() {
+    const [
+      deployer,
+      payer,
+      provider,
+      facilitator,
+      attacker,
+      agentOwner,
+      ...clients
+    ] = await ethers.getSigners();
+
+    const token = await ethers.deployContract("MockUSDC");
+    await token.waitForDeployment();
+    await token.mint(payer.address, 100_000_000n);
+
+    const identity = await ethers.deployContract("IdentityRegistry");
+    await identity.waitForDeployment();
+    const reputation = await ethers.deployContract("ReputationRegistry", [
+      await identity.getAddress(),
+    ]);
+    await reputation.waitForDeployment();
+    const tierLens = await ethers.deployContract("ReputationTierLens", [
+      await reputation.getAddress(),
+    ]);
+    await tierLens.waitForDeployment();
+    const validation = await ethers.deployContract("ValidationRegistry", [
+      await identity.getAddress(),
+    ]);
+    await validation.waitForDeployment();
+
+    await identity.connect(agentOwner)["register()"]();
+    const providerAgentId = 1n;
+
+    const escrow = await ethers.deployContract("AssuredEscrow", [
+      await token.getAddress(),
+      await validation.getAddress(),
+      await tierLens.getAddress(),
+      deployer.address,
+      100,
+    ]);
+    await escrow.waitForDeployment();
+
+    return {
+      deployer,
+      token,
+      identity,
+      reputation,
+      tierLens,
+      validation,
+      escrow,
+      payer,
+      provider,
+      facilitator,
+      attacker,
+      agentOwner,
+      clients,
+      providerAgentId,
+    };
+  }
+
+  async function buildSettlement(fixture, overrides = {}) {
+    const now = await time.latest();
+    const value = overrides.value ?? 1_000_000n;
+    const paymentId =
+      overrides.paymentId ?? ethers.keccak256(ethers.toUtf8Bytes("payment-1"));
+    const requestHash =
+      overrides.requestHash ??
+      ethers.keccak256(ethers.toUtf8Bytes("request-1"));
+    const deadline = overrides.deadline ?? now + 3_600;
+    const signingAccount = overrides.signingAccount ?? fixture.payer;
+    const from = overrides.from ?? fixture.payer.address;
+
+    const { authorization, signature } = await signReceiveAuthorization({
+      token: fixture.token,
+      signer: signingAccount,
+      from,
+      to: await fixture.escrow.getAddress(),
+      value,
+      validAfter: now - 1,
+      validBefore: now + 1_800,
+    });
+
+    return {
+      authorization,
+      signature,
+      paymentId,
+      providerAgentId: fixture.providerAgentId,
+      providerWallet: fixture.provider.address,
+      requestHash,
+      deadline,
+    };
+  }
+
+  function settle(escrow, facilitator, settlement) {
+    const { authorization, signature } = settlement;
+
+    return escrow.connect(facilitator).settleAndRecord(
+      authorization.from,
+      authorization.value,
+      authorization.validAfter,
+      authorization.validBefore,
+      authorization.nonce,
+      signature.v,
+      signature.r,
+      signature.s,
+      settlement.paymentId,
+      settlement.providerAgentId,
+      settlement.providerWallet,
+      settlement.requestHash,
+      settlement.deadline,
+    );
+  }
+
+  async function validatePayment(
+    fixture,
+    settlement,
+    { response = 100, agentId = fixture.providerAgentId } = {},
+  ) {
+    await fixture.validation
+      .connect(fixture.agentOwner)
+      .validationRequest(
+        fixture.attacker.address,
+        agentId,
+        "",
+        settlement.requestHash,
+      );
+    await fixture.validation
+      .connect(fixture.attacker)
+      .validationResponse(
+        settlement.requestHash,
+        response,
+        "",
+        ethers.ZeroHash,
+        "",
+      );
+
+    const status = await fixture.validation.getValidationStatus(
+      settlement.requestHash,
+    );
+    return status.lastUpdate;
+  }
+
+  it("atomically transfers USDC and records a pending payment", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+
+    await expect(settle(fixture.escrow, fixture.facilitator, settlement))
+      .to.emit(fixture.escrow, "Deposited")
+      .withArgs(
+        settlement.paymentId,
+        fixture.payer.address,
+        fixture.providerAgentId,
+        settlement.authorization.value,
+        settlement.requestHash,
+        settlement.deadline,
+      );
+
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.payer).to.equal(fixture.payer.address);
+    expect(payment.amount).to.equal(settlement.authorization.value);
+    expect(payment.providerAgentId).to.equal(fixture.providerAgentId);
+    expect(payment.providerWallet).to.equal(fixture.provider.address);
+    expect(payment.requestHash).to.equal(settlement.requestHash);
+    expect(payment.deadline).to.equal(settlement.deadline);
+    expect(payment.disputeWindow).to.equal(3_600);
+    expect(payment.status).to.equal(1);
+    expect(
+      await fixture.token.balanceOf(await fixture.escrow.getAddress()),
+    ).to.equal(settlement.authorization.value);
+  });
+
+  it("reverts both transfer and metadata when the signature is invalid", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture, {
+      signingAccount: fixture.attacker,
+      from: fixture.payer.address,
+    });
+
+    await expect(
+      settle(fixture.escrow, fixture.facilitator, settlement),
+    ).to.be.revertedWithCustomError(fixture.token, "InvalidSignature");
+
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.status).to.equal(0);
+    expect(
+      await fixture.token.balanceOf(await fixture.escrow.getAddress()),
+    ).to.equal(0);
+  });
+
+  it("rejects duplicate payment IDs without consuming a second authorization", async function () {
+    const fixture = await deployFixture();
+    const first = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, first);
+
+    const second = await buildSettlement(fixture, {
+      paymentId: first.paymentId,
+      requestHash: ethers.keccak256(ethers.toUtf8Bytes("request-2")),
+    });
+
+    await expect(
+      settle(fixture.escrow, fixture.facilitator, second),
+    ).to.be.revertedWithCustomError(fixture.escrow, "InvalidStatus");
+    expect(
+      await fixture.token.authorizationState(
+        fixture.payer.address,
+        second.authorization.nonce,
+      ),
+    ).to.equal(false);
+  });
+
+  it("snapshots a zero dispute window for trusted providers", async function () {
+    const fixture = await deployFixture();
+
+    for (let index = 0; index < 10; index += 1) {
+      await fixture.reputation.connect(fixture.clients[index]).giveFeedback(
+        fixture.providerAgentId,
+        85,
+        0,
+        "starred",
+        "",
+        "",
+        "",
+        ethers.ZeroHash,
+      );
+    }
+
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.disputeWindow).to.equal(0);
+  });
+
+  it("requires a completed 100/100 validation", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "NoValidation");
+
+    await validatePayment(fixture, settlement, { response: 99 });
+
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "ValidationFailed");
+  });
+
+  it("rejects validation issued for a different provider agent", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    await fixture.identity.connect(fixture.agentOwner)["register()"]();
+
+    await validatePayment(fixture, settlement, { agentId: 2n });
+
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(
+      fixture.escrow,
+      "ValidationAgentMismatch",
+    );
+  });
+
+  it("releases an unknown provider after its dispute window and pays the fee", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    const validationTimestamp = await validatePayment(fixture, settlement);
+
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "DisputeWindowActive");
+
+    await time.increaseTo(validationTimestamp + 3_600n);
+
+    const providerBalanceBefore = await fixture.token.balanceOf(
+      fixture.provider.address,
+    );
+    const feeBalanceBefore = await fixture.token.balanceOf(
+      fixture.deployer.address,
+    );
+
+    await expect(fixture.escrow.release(settlement.paymentId))
+      .to.emit(fixture.escrow, "Released")
+      .withArgs(settlement.paymentId, 990_000n, 10_000n);
+
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.status).to.equal(2);
+    expect(await fixture.token.balanceOf(fixture.provider.address)).to.equal(
+      providerBalanceBefore + 990_000n,
+    );
+    expect(await fixture.token.balanceOf(fixture.deployer.address)).to.equal(
+      feeBalanceBefore + 10_000n,
+    );
+    expect(
+      await fixture.token.balanceOf(await fixture.escrow.getAddress()),
+    ).to.equal(0);
+
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "InvalidStatus");
+  });
+
+  it("releases a trusted provider immediately after validation", async function () {
+    const fixture = await deployFixture();
+
+    for (let index = 0; index < 10; index += 1) {
+      await fixture.reputation.connect(fixture.clients[index]).giveFeedback(
+        fixture.providerAgentId,
+        85,
+        0,
+        "starred",
+        "",
+        "",
+        "",
+        ethers.ZeroHash,
+      );
+    }
+
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    await validatePayment(fixture, settlement);
+
+    await expect(fixture.escrow.release(settlement.paymentId)).to.emit(
+      fixture.escrow,
+      "Released",
+    );
+  });
+
+  it("enforces the 10-minute window for standard providers", async function () {
+    const fixture = await deployFixture();
+
+    for (let index = 0; index < 3; index += 1) {
+      await fixture.reputation.connect(fixture.clients[index]).giveFeedback(
+        fixture.providerAgentId,
+        65,
+        0,
+        "starred",
+        "",
+        "",
+        "",
+        ethers.ZeroHash,
+      );
+    }
+
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.disputeWindow).to.equal(600);
+
+    const validationTimestamp = await validatePayment(fixture, settlement);
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "DisputeWindowActive");
+
+    await time.increaseTo(validationTimestamp + 600n);
+    await expect(fixture.escrow.release(settlement.paymentId)).to.emit(
+      fixture.escrow,
+      "Released",
+    );
+  });
+});
