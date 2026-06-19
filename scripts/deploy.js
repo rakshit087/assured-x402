@@ -77,8 +77,44 @@ async function resolveUsdc(isLocal, buyer) {
   };
 }
 
+async function provisionLocalProvider(identity, provider) {
+  const registerTransaction = await identity.connect(provider)["register()"]();
+  await registerTransaction.wait();
+  const agentId = await identity.totalAgents();
+  const chain = await ethers.provider.getNetwork();
+  const latestBlock = await ethers.provider.getBlock("latest");
+  const deadline = latestBlock.timestamp + 240;
+  const signature = await provider.signTypedData(
+    {
+      name: "ERC8004 Identity Registry",
+      version: "1",
+      chainId: chain.chainId,
+      verifyingContract: await identity.getAddress(),
+    },
+    {
+      SetAgentWallet: [
+        { name: "agentId", type: "uint256" },
+        { name: "newWallet", type: "address" },
+        { name: "deadline", type: "uint256" },
+      ],
+    },
+    {
+      agentId,
+      newWallet: provider.address,
+      deadline,
+    },
+  );
+  const bindTransaction = await identity
+    .connect(provider)
+    .setAgentWallet(agentId, provider.address, deadline, signature);
+  await bindTransaction.wait();
+
+  console.log(`Local provider agent: ${agentId} (${provider.address})`);
+  return { agentId: agentId.toString(), wallet: provider.address };
+}
+
 async function main() {
-  const [deployer, buyer] = await ethers.getSigners();
+  const [deployer, buyer, , localProvider] = await ethers.getSigners();
   const chain = await ethers.provider.getNetwork();
   const isLocal = LOCAL_NETWORKS.has(network.name);
   const feeBps = readFeeBps();
@@ -95,6 +131,9 @@ async function main() {
 
   const usdc = await resolveUsdc(isLocal, buyer);
   const identity = await deploy("IdentityRegistry");
+  const provider = isLocal
+    ? await provisionLocalProvider(identity.contract, localProvider)
+    : null;
   const reputation = await deploy("ReputationRegistry", [identity.address]);
   const validation = await deploy("ValidationRegistry", [identity.address]);
   const tierLens = await deploy("ReputationTierLens", [reputation.address]);
@@ -113,6 +152,7 @@ async function main() {
     deployedAt: new Date().toISOString(),
     deployer: deployer.address,
     buyer: isLocal ? buyer.address : null,
+    provider,
     feeReceiver,
     feeBps,
     contracts: {

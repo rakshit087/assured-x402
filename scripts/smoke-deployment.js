@@ -52,6 +52,10 @@ async function main() {
     tierLensAddress,
   );
   const escrow = await ethers.getContractAt("AssuredEscrow", escrowAddress);
+  const identity = await ethers.getContractAt(
+    "IdentityRegistry",
+    identityAddress,
+  );
 
   assertEqual(
     await reputation.getIdentityRegistry(),
@@ -110,6 +114,14 @@ async function main() {
 
     console.log(
       `Buyer balance: ${ethers.formatUnits(buyerBalance, 6)} USDC`,
+    );
+  }
+
+  if (manifest.provider) {
+    assertEqual(
+      await identity.getAgentWallet(manifest.provider.agentId),
+      manifest.provider.wallet,
+      "Local provider wallet",
     );
   }
 
