@@ -93,6 +93,7 @@ contract AssuredEscrow is ReentrancyGuard {
         uint40 deadline
     );
     event Released(bytes32 indexed paymentId, uint256 payout, uint256 fee);
+    event Refunded(bytes32 indexed paymentId, uint256 amount);
 
     error InvalidStatus();
     error InvalidProviderWallet();
@@ -103,6 +104,8 @@ contract AssuredEscrow is ReentrancyGuard {
     error ValidationFailed();
     error ValidationAgentMismatch();
     error DisputeWindowActive();
+    error DeadlineNotReached();
+    error PassingValidationExists();
 
     constructor(
         IERC20 usdc_,
@@ -213,5 +216,34 @@ contract AssuredEscrow is ReentrancyGuard {
         usdc.safeTransfer(payment.providerWallet, payout);
 
         emit Released(paymentId, payout, fee);
+    }
+
+    function claimRefund(bytes32 paymentId) external nonReentrant {
+        Payment storage payment = payments[paymentId];
+        if (payment.status != Status.PENDING) revert InvalidStatus();
+        if (block.timestamp <= payment.deadline) revert DeadlineNotReached();
+
+        if (validation.isValidationComplete(payment.requestHash)) {
+            (
+                ,
+                uint256 validatedAgentId,
+                uint8 response,
+                ,
+                ,
+            ) = validation.getValidationStatus(payment.requestHash);
+
+            if (
+                validatedAgentId == payment.providerAgentId &&
+                response == VALIDATION_PASS_SCORE
+            ) {
+                revert PassingValidationExists();
+            }
+        }
+
+        uint256 amount = payment.amount;
+        payment.status = Status.REFUNDED;
+        usdc.safeTransfer(payment.payer, amount);
+
+        emit Refunded(paymentId, amount);
     }
 }
