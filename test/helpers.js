@@ -16,6 +16,7 @@ const RECEIVE_WITH_AUTHORIZATION_TYPES = {
 export async function signReceiveAuthorization({
   token,
   signer,
+  from: fromOverride,
   to,
   value,
   validAfter,
@@ -23,7 +24,7 @@ export async function signReceiveAuthorization({
   nonce = ethers.hexlify(ethers.randomBytes(32)),
 }) {
   const network = await ethers.provider.getNetwork();
-  const from = await signer.getAddress();
+  const from = fromOverride ?? (await signer.getAddress());
   const domain = {
     name: "USD Coin",
     version: "2",
