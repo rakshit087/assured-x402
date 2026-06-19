@@ -149,6 +149,21 @@ describe("AssuredEscrow settlement", function () {
     return status.lastUpdate;
   }
 
+  async function requestValidation(
+    fixture,
+    settlement,
+    { agentId = fixture.providerAgentId } = {},
+  ) {
+    await fixture.validation
+      .connect(fixture.agentOwner)
+      .validationRequest(
+        fixture.attacker.address,
+        agentId,
+        "",
+        settlement.requestHash,
+      );
+  }
+
   it("atomically transfers USDC and records a pending payment", async function () {
     const fixture = await deployFixture();
     const settlement = await buildSettlement(fixture);
@@ -369,5 +384,100 @@ describe("AssuredEscrow settlement", function () {
       fixture.escrow,
       "Released",
     );
+  });
+
+  it("rejects refunds until strictly after the payment deadline", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+
+    await time.increaseTo(BigInt(settlement.deadline) - 1n);
+    await expect(
+      fixture.escrow.claimRefund(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "DeadlineNotReached");
+  });
+
+  it("lets anyone trigger a refund that always returns funds to the payer", async function () {
+    const fixture = await deployFixture();
+    const payerBalanceBefore = await fixture.token.balanceOf(
+      fixture.payer.address,
+    );
+    const attackerBalanceBefore = await fixture.token.balanceOf(
+      fixture.attacker.address,
+    );
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    await time.increaseTo(BigInt(settlement.deadline) + 1n);
+
+    await expect(
+      fixture.escrow
+        .connect(fixture.attacker)
+        .claimRefund(settlement.paymentId),
+    )
+      .to.emit(fixture.escrow, "Refunded")
+      .withArgs(settlement.paymentId, settlement.authorization.value);
+
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.status).to.equal(3);
+    expect(await fixture.token.balanceOf(fixture.payer.address)).to.equal(
+      payerBalanceBefore,
+    );
+    expect(await fixture.token.balanceOf(fixture.attacker.address)).to.equal(
+      attackerBalanceBefore,
+    );
+    expect(
+      await fixture.token.balanceOf(await fixture.escrow.getAddress()),
+    ).to.equal(0);
+  });
+
+  it("allows refund when validation is missing, incomplete, or failed", async function () {
+    for (const validationState of ["missing", "incomplete", "failed"]) {
+      const fixture = await deployFixture();
+      const settlement = await buildSettlement(fixture);
+      await settle(fixture.escrow, fixture.facilitator, settlement);
+
+      if (validationState === "incomplete") {
+        await requestValidation(fixture, settlement);
+      } else if (validationState === "failed") {
+        await validatePayment(fixture, settlement, { response: 0 });
+      }
+
+      await time.increaseTo(BigInt(settlement.deadline) + 1n);
+      await expect(
+        fixture.escrow.claimRefund(settlement.paymentId),
+      ).to.emit(fixture.escrow, "Refunded");
+    }
+  });
+
+  it("blocks refund when the provider has a passing validation", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    await validatePayment(fixture, settlement);
+    await time.increaseTo(BigInt(settlement.deadline) + 1n);
+
+    await expect(
+      fixture.escrow.claimRefund(settlement.paymentId),
+    ).to.be.revertedWithCustomError(
+      fixture.escrow,
+      "PassingValidationExists",
+    );
+  });
+
+  it("treats refund as terminal even if validation arrives later", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+    await time.increaseTo(BigInt(settlement.deadline) + 1n);
+    await fixture.escrow.claimRefund(settlement.paymentId);
+
+    await validatePayment(fixture, settlement);
+
+    await expect(
+      fixture.escrow.release(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "InvalidStatus");
+    await expect(
+      fixture.escrow.claimRefund(settlement.paymentId),
+    ).to.be.revertedWithCustomError(fixture.escrow, "InvalidStatus");
   });
 });
