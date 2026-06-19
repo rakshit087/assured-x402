@@ -7,6 +7,35 @@ import { signReceiveAuthorization } from "./helpers.js";
 const { ethers } = hardhat;
 
 describe("AssuredEscrow settlement", function () {
+  async function bindAgentWallet(identity, owner, agentId, wallet) {
+    const network = await ethers.provider.getNetwork();
+    const deadline = (await time.latest()) + 240;
+    const signature = await wallet.signTypedData(
+      {
+        name: "ERC8004 Identity Registry",
+        version: "1",
+        chainId: network.chainId,
+        verifyingContract: await identity.getAddress(),
+      },
+      {
+        SetAgentWallet: [
+          { name: "agentId", type: "uint256" },
+          { name: "newWallet", type: "address" },
+          { name: "deadline", type: "uint256" },
+        ],
+      },
+      {
+        agentId,
+        newWallet: wallet.address,
+        deadline,
+      },
+    );
+
+    await identity
+      .connect(owner)
+      .setAgentWallet(agentId, wallet.address, deadline, signature);
+  }
+
   async function deployFixture() {
     const [
       deployer,
@@ -39,9 +68,16 @@ describe("AssuredEscrow settlement", function () {
 
     await identity.connect(agentOwner)["register()"]();
     const providerAgentId = 1n;
+    await bindAgentWallet(
+      identity,
+      agentOwner,
+      providerAgentId,
+      provider,
+    );
 
     const escrow = await ethers.deployContract("AssuredEscrow", [
       await token.getAddress(),
+      await identity.getAddress(),
       await validation.getAddress(),
       await tierLens.getAddress(),
       deployer.address,
@@ -94,7 +130,6 @@ describe("AssuredEscrow settlement", function () {
       signature,
       paymentId,
       providerAgentId: fixture.providerAgentId,
-      providerWallet: fixture.provider.address,
       requestHash,
       deadline,
     };
@@ -114,7 +149,6 @@ describe("AssuredEscrow settlement", function () {
       signature.s,
       settlement.paymentId,
       settlement.providerAgentId,
-      settlement.providerWallet,
       settlement.requestHash,
       settlement.deadline,
     );
@@ -191,6 +225,124 @@ describe("AssuredEscrow settlement", function () {
     expect(
       await fixture.token.balanceOf(await fixture.escrow.getAddress()),
     ).to.equal(settlement.authorization.value);
+  });
+
+  it("derives the payout wallet from the provider identity", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+
+    const payment = await fixture.escrow.payments(settlement.paymentId);
+    expect(payment.providerWallet).to.equal(fixture.provider.address);
+    expect(await fixture.escrow.identity()).to.equal(
+      await fixture.identity.getAddress(),
+    );
+  });
+
+  it("rejects settlement when the provider has no bound wallet", async function () {
+    const fixture = await deployFixture();
+    await fixture.identity
+      .connect(fixture.agentOwner)
+      .unsetAgentWallet(fixture.providerAgentId);
+    const settlement = await buildSettlement(fixture);
+
+    await expect(
+      settle(fixture.escrow, fixture.facilitator, settlement),
+    ).to.be.revertedWithCustomError(fixture.escrow, "AgentWalletNotSet");
+    expect(
+      await fixture.token.authorizationState(
+        fixture.payer.address,
+        settlement.authorization.nonce,
+      ),
+    ).to.equal(false);
+  });
+
+  it("snapshots the bound wallet so later identity changes cannot redirect payout", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    await settle(fixture.escrow, fixture.facilitator, settlement);
+
+    await bindAgentWallet(
+      fixture.identity,
+      fixture.agentOwner,
+      fixture.providerAgentId,
+      fixture.attacker,
+    );
+    const validationTimestamp = await validatePayment(fixture, settlement);
+    await time.increaseTo(validationTimestamp + 3_600n);
+
+    const providerBalanceBefore = await fixture.token.balanceOf(
+      fixture.provider.address,
+    );
+    const attackerBalanceBefore = await fixture.token.balanceOf(
+      fixture.attacker.address,
+    );
+    await fixture.escrow.release(settlement.paymentId);
+
+    expect(await fixture.token.balanceOf(fixture.provider.address)).to.equal(
+      providerBalanceBefore + 990_000n,
+    );
+    expect(await fixture.token.balanceOf(fixture.attacker.address)).to.equal(
+      attackerBalanceBefore,
+    );
+  });
+
+  it("rejects zero amounts and zero identifiers before consuming authorization", async function () {
+    const cases = [
+      {
+        overrides: { value: 0n },
+        error: "InvalidAmount",
+      },
+      {
+        overrides: { paymentId: ethers.ZeroHash },
+        error: "InvalidPaymentId",
+      },
+      {
+        overrides: { requestHash: ethers.ZeroHash },
+        error: "InvalidRequestHash",
+      },
+    ];
+
+    for (const testCase of cases) {
+      const fixture = await deployFixture();
+      const settlement = await buildSettlement(
+        fixture,
+        testCase.overrides,
+      );
+
+      await expect(
+        settle(fixture.escrow, fixture.facilitator, settlement),
+      ).to.be.revertedWithCustomError(fixture.escrow, testCase.error);
+      expect(
+        await fixture.token.authorizationState(
+          fixture.payer.address,
+          settlement.authorization.nonce,
+        ),
+      ).to.equal(false);
+    }
+  });
+
+  it("rejects zero addresses in constructor dependencies", async function () {
+    const fixture = await deployFixture();
+    const factory = await ethers.getContractFactory("AssuredEscrow");
+    const validArguments = [
+      await fixture.token.getAddress(),
+      await fixture.identity.getAddress(),
+      await fixture.validation.getAddress(),
+      await fixture.tierLens.getAddress(),
+      fixture.deployer.address,
+      100,
+    ];
+
+    for (const argumentIndex of [0, 1, 2, 3, 4]) {
+      const argumentsWithZero = [...validArguments];
+      argumentsWithZero[argumentIndex] = ethers.ZeroAddress;
+
+      await expect(
+        factory.deploy(...argumentsWithZero),
+      ).to.be.revertedWithCustomError(fixture.escrow, "InvalidAddress");
+    }
   });
 
   it("reverts both transfer and metadata when the signature is invalid", async function () {
