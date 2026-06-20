@@ -11,7 +11,7 @@ import { Hono } from "hono";
 const DEFAULT_SUMMARY =
   "Acme Corp reported strong quarterly revenue growth and improved operating margins.";
 
-export function createHonestSellerApp({
+export function createSellerApp({
   facilitatorUrl,
   network,
   asset,
@@ -21,6 +21,7 @@ export function createHonestSellerApp({
   deliveryDeadlineSeconds = 3600,
   quoteTtlSeconds = 300,
   resourceBaseUrl = "http://127.0.0.1:3001",
+  serviceName = "assured-x402-honest-seller",
   fetchImpl = fetch,
   submitValidation = async () => ({ submitted: false }),
   now = () => Math.floor(Date.now() / 1000),
@@ -105,7 +106,7 @@ export function createHonestSellerApp({
   }
 
   app.get("/health", (c) =>
-    c.json({ status: "ok", service: "assured-x402-honest-seller", network }),
+    c.json({ status: "ok", service: serviceName, network }),
   );
 
   app.get("/api/summarize", async (c) => {
@@ -217,3 +218,7 @@ export function createHonestSellerApp({
 
   return app;
 }
+
+// Backwards-compatible alias. The honest seller is just a seller that submits
+// a passing validation; the rug seller is the same app with no validation.
+export const createHonestSellerApp = createSellerApp;
