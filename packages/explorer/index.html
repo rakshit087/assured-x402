@@ -1,0 +1,444 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Assured · escrow settlement terminal</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --ink: #0a0d14;
+        --panel: #11151f;
+        --panel-2: #161b27;
+        --line: #232a38;
+        --line-soft: #1b2230;
+        --text: #e6e9f0;
+        --muted: #8a94a6;
+        --faint: #59647a;
+        --spark: #e84142; /* Avalanche */
+        --release: #34d399;
+        --pending: #60a5fa;
+        --refund: #f59e0b;
+        --refunded: #ef4444;
+        --t-unknown: #6b7280;
+        --t-standard: #22d3ee;
+        --t-trusted: #f5c451;
+        --mono: "IBM Plex Mono", ui-monospace, monospace;
+        --display: "Space Grotesk", system-ui, sans-serif;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        margin: 0;
+        background:
+          radial-gradient(1200px 600px at 80% -10%, #131a2b 0%, transparent 60%),
+          var(--ink);
+        color: var(--text);
+        font-family: var(--mono);
+        font-size: 14px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 80px; }
+
+      /* ---- header ---- */
+      header {
+        display: flex;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: 24px;
+        padding-bottom: 20px;
+        border-bottom: 1px solid var(--line);
+        flex-wrap: wrap;
+      }
+      .mark {
+        font-family: var(--display);
+        font-weight: 700;
+        font-size: 30px;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .mark::before {
+        content: "";
+        width: 13px;
+        height: 13px;
+        background: var(--spark);
+        transform: rotate(45deg);
+        box-shadow: 0 0 0 4px rgba(232, 65, 66, 0.16);
+      }
+      .tagline {
+        color: var(--muted);
+        font-size: 12px;
+        letter-spacing: 0.04em;
+        margin-top: 8px;
+      }
+      .status {
+        display: flex;
+        gap: 22px;
+        font-size: 12px;
+        text-align: right;
+      }
+      .status .k { color: var(--faint); letter-spacing: 0.08em; text-transform: uppercase; }
+      .status .v { color: var(--text); font-weight: 500; }
+      .dot {
+        display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+        background: var(--release); margin-right: 6px;
+        box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.18);
+        animation: pulse 2s infinite;
+      }
+      .dot.stale { background: var(--refund); box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.18); }
+      .dot.down { background: var(--refunded); box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.18); }
+      @keyframes pulse { 50% { opacity: 0.45; } }
+
+      /* ---- section labels ---- */
+      .eyebrow {
+        font-family: var(--display);
+        font-weight: 600;
+        font-size: 12px;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: var(--faint);
+        margin: 48px 0 16px;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+      }
+      .eyebrow::after { content: ""; flex: 1; height: 1px; background: var(--line-soft); }
+
+      /* ---- agent cards ---- */
+      .agents { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 14px; }
+      .agent {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 18px 18px 16px;
+        position: relative;
+        overflow: hidden;
+      }
+      .agent::before {
+        content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+        background: var(--tier-color, var(--t-unknown));
+      }
+      .agent-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+      .agent-id { font-family: var(--display); font-weight: 600; font-size: 16px; }
+      .agent-id small { color: var(--faint); font-weight: 500; font-family: var(--mono); font-size: 11px; }
+      .badge {
+        font-family: var(--display); font-weight: 700; font-size: 10px; letter-spacing: 0.14em;
+        text-transform: uppercase; padding: 4px 9px; border-radius: 999px;
+        color: var(--tier-color); border: 1px solid var(--tier-color);
+        background: color-mix(in srgb, var(--tier-color) 12%, transparent);
+      }
+      .agent .wallet { color: var(--muted); font-size: 11px; margin-bottom: 16px; word-break: break-all; }
+      .agent .wallet a { color: var(--muted); text-decoration: none; border-bottom: 1px dotted var(--line); }
+      .agent .wallet a:hover { color: var(--text); }
+      .meters { display: flex; gap: 22px; }
+      .meter .label { color: var(--faint); font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; }
+      .meter .num { font-family: var(--display); font-weight: 600; font-size: 22px; line-height: 1.2; }
+      .meter .num.score { color: var(--tier-color); }
+      .tallies { display: flex; gap: 8px; margin-top: 16px; flex-wrap: wrap; }
+      .tally { font-size: 10.5px; letter-spacing: 0.05em; color: var(--muted); border: 1px solid var(--line); padding: 3px 8px; border-radius: 6px; }
+      .tally b { color: var(--text); font-weight: 600; }
+
+      /* ---- payment rows ---- */
+      .ledger { display: flex; flex-direction: column; gap: 12px; }
+      .pay {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 16px 18px;
+      }
+      .pay-head { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+      .amount { font-family: var(--display); font-weight: 700; font-size: 20px; letter-spacing: -0.01em; }
+      .amount span { color: var(--faint); font-size: 12px; font-weight: 500; margin-left: 3px; }
+      .pay-meta { color: var(--muted); font-size: 11.5px; display: flex; gap: 18px; flex-wrap: wrap; }
+      .pay-meta b { color: var(--text); font-weight: 500; }
+      a.tx { color: var(--pending); text-decoration: none; border-bottom: 1px dotted color-mix(in srgb, var(--pending) 50%, transparent); }
+      a.tx:hover { color: #93c5fd; }
+
+      .state {
+        font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: 0.1em;
+        text-transform: uppercase; padding: 5px 10px; border-radius: 7px; white-space: nowrap;
+        color: var(--st); background: color-mix(in srgb, var(--st) 14%, transparent);
+        border: 1px solid color-mix(in srgb, var(--st) 45%, transparent);
+      }
+
+      /* ---- signature: lifecycle rail ---- */
+      .rail { margin-top: 18px; }
+      .track { position: relative; height: 2px; background: var(--line); margin: 26px 6px 8px; border-radius: 2px; }
+      .fill { position: absolute; left: 0; top: 0; height: 100%; border-radius: 2px; background: var(--st); transition: width 0.6s ease; }
+      .stops { position: absolute; inset: 0; display: flex; justify-content: space-between; }
+      .stop { position: relative; }
+      .stop i {
+        position: absolute; top: -5px; left: -6px; width: 12px; height: 12px; border-radius: 50%;
+        background: var(--ink); border: 2px solid var(--line); transition: all 0.4s ease;
+      }
+      .stop.done i { border-color: var(--st); background: var(--st); }
+      .stop.active i { border-color: var(--st); background: var(--ink); box-shadow: 0 0 0 4px color-mix(in srgb, var(--st) 22%, transparent); }
+      .stop b {
+        position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+        font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--faint);
+        white-space: nowrap; font-weight: 500;
+      }
+      .stop:first-child b { left: 0; transform: none; }
+      .stop:last-child b { left: auto; right: 0; transform: none; }
+      .stop.done b, .stop.active b { color: var(--muted); }
+
+      .countdown {
+        margin-top: 26px; display: flex; align-items: center; gap: 10px;
+        font-size: 12px; color: var(--muted);
+      }
+      .countdown .num { font-family: var(--display); font-weight: 600; color: var(--st); font-size: 14px; }
+      .err { color: var(--refunded); }
+
+      .empty { color: var(--faint); padding: 24px; text-align: center; border: 1px dashed var(--line); border-radius: 10px; }
+      footer { margin-top: 56px; color: var(--faint); font-size: 11px; letter-spacing: 0.04em; }
+
+      @media (max-width: 560px) {
+        .mark { font-size: 24px; }
+        .status { gap: 14px; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <div>
+          <div class="mark">ASSURED</div>
+          <div class="tagline">escrow settlement terminal · x402 × erc-8004 on avalanche</div>
+        </div>
+        <div class="status">
+          <div><div class="k">link</div><div class="v"><span id="dot" class="dot"></span><span id="net">…</span></div></div>
+          <div><div class="k">chain</div><div class="v" id="chain">—</div></div>
+          <div><div class="k">block</div><div class="v" id="block">—</div></div>
+        </div>
+      </header>
+
+      <div class="eyebrow">Providers</div>
+      <div class="agents" id="agents"></div>
+
+      <div class="eyebrow">Payment lifecycle</div>
+      <div class="ledger" id="ledger"></div>
+
+      <footer id="foot">awaiting first poll…</footer>
+    </div>
+
+    <script>
+      const STATE_COLOR = {
+        AWAITING_VALIDATION: "var(--pending)",
+        WAITING_DISPUTE_WINDOW: "var(--pending)",
+        VALIDATION_FAILED: "var(--refunded)",
+        REFUNDABLE: "var(--refund)",
+        RELEASED: "var(--release)",
+        REFUNDED: "var(--refunded)",
+        PENDING: "var(--pending)",
+      };
+      const STATE_LABEL = {
+        AWAITING_VALIDATION: "Awaiting validation",
+        WAITING_DISPUTE_WINDOW: "Dispute window",
+        VALIDATION_FAILED: "Validation failed",
+        REFUNDABLE: "Refund claimable",
+        RELEASED: "Released",
+        REFUNDED: "Refunded",
+        PENDING: "Pending",
+      };
+      const TIER_COLOR = {
+        UNKNOWN: "var(--t-unknown)",
+        STANDARD: "var(--t-standard)",
+        TRUSTED: "var(--t-trusted)",
+      };
+      const EXPLORERS = {
+        "43113": "https://testnet.snowtrace.io",
+        "43114": "https://snowtrace.io",
+      };
+
+      // Chain clock: anchor the last-seen chain timestamp to wall time so
+      // countdowns tick smoothly between 2s polls; each poll re-anchors.
+      let chainAnchor = null; // { chainTs, wallMs }
+      let chainId = null;
+
+      function chainNow() {
+        if (!chainAnchor) return null;
+        return chainAnchor.chainTs + Math.floor((Date.now() - chainAnchor.wallMs) / 1000);
+      }
+
+      function usdc(atomic) {
+        return (Number(atomic || 0) / 1e6).toLocaleString(undefined, {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        });
+      }
+      function short(h) { return h ? h.slice(0, 8) + "…" + h.slice(-6) : "—"; }
+      function txLink(hash) {
+        const base = EXPLORERS[chainId];
+        if (!base || !hash) return hash ? `<span>${short(hash)}</span>` : "—";
+        return `<a class="tx" href="${base}/tx/${hash}" target="_blank" rel="noopener">${short(hash)}</a>`;
+      }
+      function addrLink(addr) {
+        const base = EXPLORERS[chainId];
+        if (!base || !addr) return `<span>${short(addr)}</span>`;
+        return `<a href="${base}/address/${addr}" target="_blank" rel="noopener">${short(addr)}</a>`;
+      }
+      function dur(secs) {
+        if (secs <= 0) return "0s";
+        const m = Math.floor(secs / 60), s = secs % 60;
+        return m > 0 ? `${m}m ${s}s` : `${s}s`;
+      }
+
+      // Map a payment to rail stops, the active index, and whether it has
+      // reached a terminal state (so the whole rail reads as complete).
+      function rail(p) {
+        const refunding = p.lifecycle === "REFUNDABLE" || p.lifecycle === "REFUNDED";
+        if (refunding) {
+          return {
+            stops: ["Deposited", "Deadline", "Refunded"],
+            active: p.lifecycle === "REFUNDED" ? 2 : 1,
+            terminal: p.lifecycle === "REFUNDED",
+          };
+        }
+        const stops = ["Deposited", "Validated", "Window", "Released"];
+        let active = 1;
+        if (p.lifecycle === "WAITING_DISPUTE_WINDOW") active = 2;
+        if (p.lifecycle === "RELEASED") active = 3;
+        if (p.lifecycle === "VALIDATION_FAILED") active = 1;
+        return { stops, active, terminal: p.lifecycle === "RELEASED" };
+      }
+
+      function countdownFor(p) {
+        const now = chainNow();
+        if (now === null) return "";
+        if (p.lifecycle === "WAITING_DISPUTE_WINDOW" && p.releaseAt) {
+          const left = p.releaseAt - now;
+          return left > 0
+            ? `<span class="countdown">Releases in <span class="num">${dur(left)}</span></span>`
+            : `<span class="countdown">Release condition met — settling…</span>`;
+        }
+        if (p.lifecycle === "AWAITING_VALIDATION" && p.deadline) {
+          const left = p.deadline - now;
+          return left > 0
+            ? `<span class="countdown">Delivery deadline in <span class="num">${dur(left)}</span></span>`
+            : `<span class="countdown">Deadline passed — refund opening…</span>`;
+        }
+        if (p.lifecycle === "VALIDATION_FAILED") {
+          return `<span class="countdown err">Validation did not pass — payment will refund</span>`;
+        }
+        return "";
+      }
+
+      function renderAgents(agents) {
+        const el = document.getElementById("agents");
+        if (!agents.length) { el.innerHTML = `<div class="empty">No providers seen yet.</div>`; return; }
+        el.innerHTML = agents.map((a) => {
+          const tier = a.tier || "UNKNOWN";
+          const rep = a.reputation || { feedbackCount: 0, averageScore: 0 };
+          const by = a.totals?.byStatus || {};
+          const tallies = Object.entries(by)
+            .map(([s, n]) => `<span class="tally"><b>${n}</b> ${s.toLowerCase()}</span>`)
+            .join("");
+          return `
+            <div class="agent" style="--tier-color:${TIER_COLOR[tier]}">
+              <div class="agent-top">
+                <div class="agent-id">Agent #${a.providerAgentId} <small>erc-8004</small></div>
+                <div class="badge">${tier}</div>
+              </div>
+              <div class="wallet">payout → ${addrLink(a.wallet)}</div>
+              <div class="meters">
+                <div class="meter"><div class="label">Avg score</div><div class="num score">${rep.averageScore ? rep.averageScore.toFixed(0) : "—"}</div></div>
+                <div class="meter"><div class="label">Ratings</div><div class="num">${rep.feedbackCount}</div></div>
+                <div class="meter"><div class="label">Volume</div><div class="num">${usdc(a.totals?.amount)}<span style="font-size:12px;color:var(--faint)"> USDC</span></div></div>
+              </div>
+              <div class="tallies">${tallies || '<span class="tally">no payments</span>'}</div>
+            </div>`;
+        }).join("");
+      }
+
+      function renderPayments(list) {
+        const el = document.getElementById("ledger");
+        if (!list.length) { el.innerHTML = `<div class="empty">No payments yet. Run the buyer to settle one.</div>`; return; }
+        el.innerHTML = list.map((p) => {
+          const life = p.lifecycle || p.status;
+          const color = STATE_COLOR[life] || "var(--muted)";
+          const r = rail(p);
+          const stopsHtml = r.stops.map((s, i) => {
+            const cls = r.terminal || i < r.active ? "done" : i === r.active ? "active" : "";
+            return `<div class="stop ${cls}"><i></i><b>${s}</b></div>`;
+          }).join("");
+          const fillPct = Math.min(100, (r.active / (r.stops.length - 1)) * 100);
+          const terminalTx =
+            life === "RELEASED" ? p.releaseTransaction :
+            life === "REFUNDED" ? p.refundTransaction : null;
+          return `
+            <div class="pay" style="--st:${color}">
+              <div class="pay-head">
+                <div>
+                  <div class="amount">${usdc(p.amount)}<span>USDC</span></div>
+                  <div class="pay-meta">
+                    <span>payer <b>${short(p.payer)}</b></span>
+                    <span>agent <b>#${p.providerAgentId}</b></span>
+                    <span>deposit ${txLink(p.depositTransaction)}</span>
+                    ${terminalTx ? `<span>${life.toLowerCase()} ${txLink(terminalTx)}</span>` : ""}
+                  </div>
+                </div>
+                <div class="state">${STATE_LABEL[life] || life}</div>
+              </div>
+              <div class="rail">
+                <div class="track">
+                  <div class="fill" style="width:${fillPct}%"></div>
+                  <div class="stops">${stopsHtml}</div>
+                </div>
+                ${countdownFor(p)}
+              </div>
+            </div>`;
+        }).join("");
+      }
+
+      function setStatus(ok, sync) {
+        const dot = document.getElementById("dot");
+        dot.className = "dot" + (ok ? "" : " down");
+        document.getElementById("net").textContent = ok ? "live" : "watcher offline";
+        if (sync) {
+          chainId = sync.chainId;
+          document.getElementById("chain").textContent =
+            sync.network ? `${sync.network} · ${sync.chainId}` : sync.chainId || "—";
+          document.getElementById("block").textContent =
+            sync.latestBlock != null ? `#${sync.latestBlock}` : "—";
+          if (sync.timestamp) chainAnchor = { chainTs: sync.timestamp, wallMs: Date.now() };
+        }
+      }
+
+      let last = { payments: [], agents: [] };
+      async function poll() {
+        try {
+          const [pr, ar] = await Promise.all([
+            fetch("/api/payments").then((r) => r.json()),
+            fetch("/api/agents").then((r) => r.json()),
+          ]);
+          setStatus(true, pr.sync || ar.sync);
+          last = { payments: pr.payments || [], agents: ar.agents || [] };
+          renderAgents(last.agents);
+          renderPayments(last.payments);
+          document.getElementById("foot").textContent =
+            `${last.payments.length} payments · ${last.agents.length} providers · polled ${new Date().toLocaleTimeString()}`;
+        } catch (e) {
+          setStatus(false);
+          document.getElementById("foot").textContent = `watcher unreachable — ${e.message}`;
+        }
+      }
+
+      // Re-render the countdowns every second using the chain clock anchor,
+      // without re-fetching; full data refresh on the 2s poll.
+      setInterval(() => renderPayments(last.payments), 1000);
+      poll();
+      setInterval(poll, 2000);
+    </script>
+  </body>
+</html>

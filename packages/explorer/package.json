@@ -2,6 +2,7 @@
   "name": "@assured-x402/explorer",
   "version": "0.1.0",
   "dependencies": {
+    "@hono/node-server": "^1.13.0",
     "hono": "^4.6.0"
   }
 }
