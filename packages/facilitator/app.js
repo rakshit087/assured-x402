@@ -404,6 +404,7 @@ export function createFacilitatorApp({
         extra: { paymentId: metadata.paymentId },
       });
     } catch (error) {
+      console.error("settle failed", error);
       return c.json({
         success: false,
         errorReason: "settlement_failed",
