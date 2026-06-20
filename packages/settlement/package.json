@@ -1,8 +1,12 @@
 {
   "name": "@assured-x402/settlement",
   "version": "0.1.0",
+  "private": true,
+  "type": "module",
   "main": "index.js",
   "dependencies": {
+    "@hono/node-server": "^1.19.9",
+    "dotenv": "^16.4.5",
     "hono": "^4.6.0",
     "ethers": "^6.14.0"
   }
