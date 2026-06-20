@@ -144,7 +144,9 @@ export async function payForResource({
   if (!paidResponse.ok) {
     const reason =
       body && typeof body === "object"
-        ? body.reason || body.error || body.message
+        ? [body.reason || body.error, body.message]
+            .filter(Boolean)
+            .join(" — ")
         : body;
     throw new Error(
       `paid request failed with HTTP ${paidResponse.status}${
@@ -180,4 +182,109 @@ export async function payForResource({
     paymentPayload,
     paymentResponse,
   };
+}
+
+const PAYMENT_STATUS = {
+  0: "NONE",
+  1: "PENDING",
+  2: "RELEASED",
+  3: "REFUNDED",
+  4: "DISPUTED",
+};
+
+const ZERO_HASH =
+  "0x0000000000000000000000000000000000000000000000000000000000000000";
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function latestBlockTimestamp(escrow) {
+  const block = await escrow.runner?.provider?.getBlock("latest");
+  if (block) return block.timestamp;
+  return Math.floor(Date.now() / 1000);
+}
+
+/**
+ * Polls escrow state until a payment can be refunded, then submits the
+ * permissionless claimRefund. Funds always return to the original payer,
+ * regardless of who triggers the call.
+ */
+export async function waitForRefund({
+  escrow,
+  signer,
+  paymentId,
+  pollIntervalMs = 2000,
+  maxAttempts = 60,
+  sleepImpl = sleep,
+}) {
+  if (!escrow || !signer || !paymentId) {
+    throw new Error("refund dependencies are incomplete");
+  }
+
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const payment = await escrow.payments(paymentId);
+    const status = PAYMENT_STATUS[Number(payment.status)] ?? "UNKNOWN";
+
+    if (status === "REFUNDED") {
+      return { refunded: true, status, amount: payment.amount.toString() };
+    }
+    if (status === "RELEASED") {
+      return { refunded: false, released: true, status };
+    }
+
+    const timestamp = await latestBlockTimestamp(escrow);
+    if (status === "PENDING" && timestamp > Number(payment.deadline)) {
+      const transaction = await escrow
+        .connect(signer)
+        .claimRefund(paymentId);
+      const receipt = await transaction.wait();
+      return {
+        refunded: true,
+        status: "REFUNDED",
+        amount: payment.amount.toString(),
+        transaction: receipt.hash,
+      };
+    }
+
+    await sleepImpl(pollIntervalMs);
+  }
+
+  throw new Error("refund did not become claimable within the polling window");
+}
+
+/**
+ * Submits ERC-8004 reputation feedback for a provider agent. The tier lens
+ * reads "starred" feedback, so successful deliveries use a high score and
+ * refunds use a low score. The provider cannot rate itself (registry rejects
+ * self-feedback), so the buyer signer must be a distinct wallet.
+ */
+export async function submitFeedback({
+  reputation,
+  signer,
+  agentId,
+  score,
+  tag = "starred",
+  endpoint = "",
+  feedbackURI = "",
+  feedbackHash = ZERO_HASH,
+}) {
+  if (!reputation || !signer || agentId === undefined || score === undefined) {
+    throw new Error("feedback dependencies are incomplete");
+  }
+
+  const transaction = await reputation
+    .connect(signer)
+    .giveFeedback(
+      agentId,
+      BigInt(score),
+      0,
+      tag,
+      "",
+      endpoint,
+      feedbackURI,
+      feedbackHash,
+    );
+  const receipt = await transaction.wait();
+  return { submitted: true, transaction: receipt.hash, score: Number(score) };
 }
