@@ -77,7 +77,7 @@ async function resolveUsdc(isLocal, buyer) {
   };
 }
 
-async function provisionLocalProvider(identity, provider) {
+async function provisionLocalProvider(identity, provider, label = "provider") {
   const registerTransaction = await identity.connect(provider)["register()"]();
   await registerTransaction.wait();
   const agentId = await identity.totalAgents();
@@ -109,12 +109,13 @@ async function provisionLocalProvider(identity, provider) {
     .setAgentWallet(agentId, provider.address, deadline, signature);
   await bindTransaction.wait();
 
-  console.log(`Local provider agent: ${agentId} (${provider.address})`);
+  console.log(`Local ${label} agent: ${agentId} (${provider.address})`);
   return { agentId: agentId.toString(), wallet: provider.address };
 }
 
 async function main() {
-  const [deployer, buyer, , localProvider] = await ethers.getSigners();
+  const [deployer, buyer, , localProvider, , localRugProvider] =
+    await ethers.getSigners();
   const chain = await ethers.provider.getNetwork();
   const isLocal = LOCAL_NETWORKS.has(network.name);
   const feeBps = readFeeBps();
@@ -132,7 +133,14 @@ async function main() {
   const usdc = await resolveUsdc(isLocal, buyer);
   const identity = await deploy("IdentityRegistry");
   const provider = isLocal
-    ? await provisionLocalProvider(identity.contract, localProvider)
+    ? await provisionLocalProvider(identity.contract, localProvider, "provider")
+    : null;
+  const rugProvider = isLocal
+    ? await provisionLocalProvider(
+        identity.contract,
+        localRugProvider,
+        "rug provider",
+      )
     : null;
   const reputation = await deploy("ReputationRegistry", [identity.address]);
   const validation = await deploy("ValidationRegistry", [identity.address]);
@@ -153,6 +161,7 @@ async function main() {
     deployer: deployer.address,
     buyer: isLocal ? buyer.address : null,
     provider,
+    rugProvider,
     feeReceiver,
     feeBps,
     contracts: {
