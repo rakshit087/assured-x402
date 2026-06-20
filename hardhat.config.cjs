@@ -37,6 +37,17 @@ module.exports = {
     },
   },
   networks: {
+    // `hardhat node` serves this network. Interval mining (enabled via the
+    // `node` script) keeps block.timestamp tracking wall clock, so it behaves
+    // like a live chain — without it an idle node freezes time and delivery
+    // deadlines computed from the latest block fall into the past at settle.
+    hardhat: {
+      chainId: 31337,
+      mining:
+        process.env.NODE_INTERVAL_MINING === "1"
+          ? { auto: true, interval: 1000 }
+          : { auto: true },
+    },
     localhost: {
       url: "http://127.0.0.1:8545",
       chainId: 31337,

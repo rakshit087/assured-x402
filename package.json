@@ -8,7 +8,7 @@
   "scripts": {
     "compile": "hardhat compile",
     "test": "hardhat test",
-    "node": "hardhat node",
+    "node": "NODE_INTERVAL_MINING=1 hardhat node",
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "deploy:fuji": "hardhat run scripts/deploy.js --network fuji",
     "deploy:mainnet": "hardhat run scripts/deploy.js --network avalanche",
@@ -19,7 +19,9 @@
     "seller:rug": "node packages/seller/rug.js",
     "buyer": "node packages/buyer/index.js",
     "explorer": "node packages/explorer/server.js",
-    "demo": "concurrently \"pnpm run settlement\" \"pnpm run seller:honest\" \"pnpm run seller:rug\" \"pnpm run explorer\""
+    "buyer:refund": "BUYER_MODE=refund BUYER_SELLER_URL=http://127.0.0.1:3002/api/summarize?text=Quarterly%20results node packages/buyer/index.js",
+    "services": "concurrently -n facilitator,honest,rug,settlement,explorer -c blue,green,red,yellow,magenta \"pnpm run facilitator\" \"pnpm run seller:honest\" \"pnpm run seller:rug\" \"pnpm run settlement\" \"pnpm run explorer\"",
+    "demo": "node scripts/demo.js"
   },
   "devDependencies": {
     "@nomicfoundation/hardhat-network-helpers": "1.1.2",
