@@ -22,6 +22,7 @@ export function createHonestSellerApp({
   quoteTtlSeconds = 300,
   resourceBaseUrl = "http://127.0.0.1:3001",
   fetchImpl = fetch,
+  submitValidation = async () => ({ submitted: false }),
   now = () => Math.floor(Date.now() / 1000),
   createId = () => hexlify(randomBytes(32)),
 }) {
@@ -177,11 +178,31 @@ export function createHonestSellerApp({
       }
 
       quotes.delete(paymentId);
+      let validation = { submitted: false };
+      try {
+        validation = await submitValidation({
+          paymentId,
+          providerAgentId: quote.requirements.extra.providerAgentId,
+          requestHash: quote.requirements.extra.requestHash,
+          result: quote.result,
+        });
+      } catch (error) {
+        validation = {
+          submitted: false,
+          error: error.shortMessage || error.message,
+        };
+      }
+
       c.header("PAYMENT-RESPONSE", encodePaymentResponseHeader(settlement));
       return c.json({
         ...quote.result,
         paymentId,
         requestHash: quote.requirements.extra.requestHash,
+        validationSubmitted: validation.submitted,
+        ...(validation.transaction
+          ? { validationTransaction: validation.transaction }
+          : {}),
+        ...(validation.error ? { validationError: validation.error } : {}),
       });
     } catch (error) {
       return c.json(

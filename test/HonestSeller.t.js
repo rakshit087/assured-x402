@@ -19,6 +19,10 @@ describe("Honest x402 seller", function () {
       payer: "0x0000000000000000000000000000000000000004",
       amount: "1000000",
     },
+    submitValidation = async () => ({
+      submitted: true,
+      transaction: `0x${"55".repeat(32)}`,
+    }),
   } = {}) {
     const calls = [];
     const fetchImpl = async (url, options) => {
@@ -37,6 +41,7 @@ describe("Honest x402 seller", function () {
       providerAgentId: "1",
       resourceBaseUrl: "http://seller.test",
       fetchImpl,
+      submitValidation,
       now: () => 1_000,
       createId: () => PAYMENT_ID,
     });
@@ -114,6 +119,8 @@ describe("Honest x402 seller", function () {
     expect(response.status).to.equal(200);
     expect(body).to.include.keys("summary", "paymentId", "requestHash");
     expect(body.paymentId).to.equal(PAYMENT_ID);
+    expect(body.validationSubmitted).to.equal(true);
+    expect(body.validationTransaction).to.equal(`0x${"55".repeat(32)}`);
     expect(paymentResponse.success).to.equal(true);
     expect(calls.map((call) => call.url)).to.deep.equal([
       "http://facilitator.test/verify",
@@ -122,6 +129,27 @@ describe("Honest x402 seller", function () {
     expect(calls[0].body.paymentRequirements).to.deep.equal(
       required.accepts[0],
     );
+  });
+
+  it("delivers the paid result when validation submission is temporarily unavailable", async function () {
+    const { app } = createFixture({
+      submitValidation: async () => {
+        throw new Error("validator RPC unavailable");
+      },
+    });
+    const { required } = await getQuote(app);
+    const paymentPayload = createPaymentPayload(required);
+
+    const response = await app.request("/api/summarize", {
+      headers: {
+        "PAYMENT-SIGNATURE": encodePaymentSignatureHeader(paymentPayload),
+      },
+    });
+    const body = await response.json();
+
+    expect(response.status).to.equal(200);
+    expect(body.validationSubmitted).to.equal(false);
+    expect(body.validationError).to.equal("validator RPC unavailable");
   });
 
   it("rejects requirements modified by the buyer", async function () {

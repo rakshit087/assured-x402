@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 
 import { serve } from "@hono/node-server";
-import { JsonRpcProvider } from "ethers";
+import { Contract, JsonRpcProvider, Wallet, keccak256, toUtf8Bytes } from "ethers";
 
 import { createHonestSellerApp } from "./app.js";
 
@@ -19,6 +19,26 @@ const rpcUrl =
     : process.env.RPC_URL);
 if (!rpcUrl) throw new Error("SELLER_RPC_URL or RPC_URL is required");
 const provider = new JsonRpcProvider(rpcUrl);
+const sellerPrivateKey = process.env.SELLER_PRIVATE_KEY;
+let sellerSigner;
+if (sellerPrivateKey) {
+  sellerSigner = new Wallet(sellerPrivateKey, provider);
+} else if (manifest.network === "localhost") {
+  sellerSigner = await provider.getSigner(
+    Number.parseInt(process.env.SELLER_ACCOUNT_INDEX ?? "3", 10),
+  );
+} else {
+  throw new Error("SELLER_PRIVATE_KEY is required outside localhost");
+}
+const validation = new Contract(
+  manifest.contracts.validationRegistry.address,
+  [
+    "function validationRequest(address validatorAddress,uint256 agentId,string requestURI,bytes32 requestHash)",
+    "function validationResponse(bytes32 requestHash,uint8 response,string responseURI,bytes32 responseHash,string tag)",
+    "function isValidationComplete(bytes32 requestHash) view returns (bool)",
+  ],
+  sellerSigner,
+);
 const providerAgentId =
   process.env.PROVIDER_AGENT_ID ?? manifest.provider?.agentId;
 
@@ -51,6 +71,29 @@ const app = createHonestSellerApp({
     const block = await provider.getBlock("latest");
     if (!block) throw new Error("latest block is unavailable");
     return block.timestamp;
+  },
+  submitValidation: async ({ providerAgentId, requestHash, result }) => {
+    if (await validation.isValidationComplete(requestHash)) {
+      return { submitted: true };
+    }
+
+    const validatorAddress = await sellerSigner.getAddress();
+    const requestTransaction = await validation.validationRequest(
+      validatorAddress,
+      providerAgentId,
+      "",
+      requestHash,
+    );
+    await requestTransaction.wait();
+    const responseTransaction = await validation.validationResponse(
+      requestHash,
+      100,
+      "",
+      keccak256(toUtf8Bytes(JSON.stringify(result))),
+      "assured-delivery",
+    );
+    const receipt = await responseTransaction.wait();
+    return { submitted: true, transaction: receipt.hash };
   },
 });
 
