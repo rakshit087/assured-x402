@@ -102,6 +102,9 @@ importers:
       '@x402/hono':
         specifier: ^2.0.0
         version: 2.16.0(ethers@6.17.0)(hono@4.12.26)(typescript@6.0.3)
+      dotenv:
+        specifier: ^16.4.5
+        version: 16.4.5
       ethers:
         specifier: ^6.14.0
         version: 6.17.0
@@ -111,6 +114,12 @@ importers:
 
   packages/settlement:
     dependencies:
+      '@hono/node-server':
+        specifier: ^1.19.9
+        version: 1.19.14(hono@4.12.26)
+      dotenv:
+        specifier: ^16.4.5
+        version: 16.4.5
       ethers:
         specifier: ^6.14.0
         version: 6.17.0
