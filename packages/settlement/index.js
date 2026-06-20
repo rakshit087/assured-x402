@@ -17,6 +17,16 @@ const VALIDATION_ABI = [
   "function isValidationComplete(bytes32 requestHash) view returns (bool)",
   "function getValidationStatus(bytes32 requestHash) view returns (address validatorAddress,uint256 agentId,uint8 response,bytes32 responseHash,string tag,uint256 lastUpdate)",
 ];
+const IDENTITY_ABI = [
+  "function getAgentWallet(uint256 agentId) view returns (address)",
+];
+const TIER_LENS_ABI = [
+  "function getTier(uint256 agentId) view returns (uint8)",
+];
+const REPUTATION_ABI = [
+  "function getClients(uint256 agentId) view returns (address[])",
+  "function getSummary(uint256 agentId,address[] clientAddresses,string tag1,string tag2) view returns (uint64 count,int128 summaryValue,uint8 summaryValueDecimals)",
+];
 
 const deploymentFile =
   process.env.DEPLOYMENT_FILE ??
@@ -52,6 +62,21 @@ const validation = new Contract(
   VALIDATION_ABI,
   provider,
 );
+const identity = new Contract(
+  manifest.contracts.identityRegistry.address,
+  IDENTITY_ABI,
+  provider,
+);
+const tierLens = new Contract(
+  manifest.contracts.reputationTierLens.address,
+  TIER_LENS_ABI,
+  provider,
+);
+const reputation = new Contract(
+  manifest.contracts.reputationRegistry.address,
+  REPUTATION_ABI,
+  provider,
+);
 const deploymentReceipt = await provider.getTransactionReceipt(
   manifest.contracts.assuredEscrow.deploymentTransaction,
 );
@@ -61,6 +86,11 @@ const watcher = createSettlementWatcher({
   escrow,
   validation,
   signer,
+  identity,
+  tierLens,
+  reputation,
+  network: manifest.network,
+  chainId: manifest.chainId,
   fromBlock: deploymentReceipt.blockNumber,
 });
 const pollInterval = Number.parseInt(process.env.POLL_INTERVAL_MS ?? "2000", 10);
