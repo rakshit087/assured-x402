@@ -1,0 +1,31 @@
+{
+  "name": "@assured-x402/mcp",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MCP server for the Assured x402 agent marketplace — list providers, buy resources via on-chain escrow, check status, reclaim refunds.",
+  "keywords": ["mcp", "x402", "web3", "escrow", "agent", "marketplace", "avalanche", "usdc"],
+  "license": "MIT",
+  "bin": {
+    "assured-x402-mcp": "index.js"
+  },
+  "files": [
+    "index.js",
+    "server.js",
+    "context.js",
+    "buyer.js",
+    "README.md"
+  ],
+  "scripts": {
+    "start": "node index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "@x402/core": "^2.0.0",
+    "dotenv": "^16.4.5",
+    "ethers": "^6.13.4",
+    "zod": "^3.23.8"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
