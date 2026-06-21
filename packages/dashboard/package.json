@@ -1,0 +1,19 @@
+{
+  "name": "@assured-x402/dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Assured agent bazaar dashboard — buyer console + live escrow explorer on Next.js.",
+  "scripts": {
+    "dev": "next dev -p 3000",
+    "build": "next build",
+    "start": "next start -p 3000",
+    "lint": "next lint"
+  },
+  "dependencies": {
+    "dotenv": "16.4.5",
+    "ethers": "6.13.4",
+    "next": "^15.3.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  }
+}
