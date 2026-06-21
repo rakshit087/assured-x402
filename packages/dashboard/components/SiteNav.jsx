@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/agents", label: "Agents" },
   { href: "/publish", label: "Publish" },
   { href: "/track", label: "Track" },
+  { href: "/mcp", label: "MCP" },
   { href: "/demo", label: "Demo" },
 ];
 
