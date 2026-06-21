@@ -2,7 +2,10 @@ import { expect } from "chai";
 import hardhat from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 
-import { signReceiveAuthorization } from "./helpers.js";
+import {
+  escrowTermsNonce,
+  signReceiveAuthorization,
+} from "./helpers.js";
 
 const { ethers } = hardhat;
 
@@ -114,6 +117,14 @@ describe("AssuredEscrow settlement", function () {
     const deadline = overrides.deadline ?? now + 3_600;
     const signingAccount = overrides.signingAccount ?? fixture.payer;
     const from = overrides.from ?? fixture.payer.address;
+    const providerAgentId =
+      overrides.providerAgentId ?? fixture.providerAgentId;
+    const nonce = escrowTermsNonce({
+      paymentId,
+      providerAgentId,
+      requestHash,
+      deadline,
+    });
 
     const { authorization, signature } = await signReceiveAuthorization({
       token: fixture.token,
@@ -123,13 +134,14 @@ describe("AssuredEscrow settlement", function () {
       value,
       validAfter: now - 1,
       validBefore: now + 1_800,
+      nonce,
     });
 
     return {
       authorization,
       signature,
       paymentId,
-      providerAgentId: fixture.providerAgentId,
+      providerAgentId,
       requestHash,
       deadline,
     };
@@ -225,6 +237,35 @@ describe("AssuredEscrow settlement", function () {
     expect(
       await fixture.token.balanceOf(await fixture.escrow.getAddress()),
     ).to.equal(settlement.authorization.value);
+  });
+
+  it("rejects front-running attempts that substitute escrow terms", async function () {
+    const fixture = await deployFixture();
+    const settlement = await buildSettlement(fixture);
+    const substituted = {
+      ...settlement,
+      requestHash: ethers.keccak256(
+        ethers.toUtf8Bytes("attacker-controlled-request"),
+      ),
+      deadline: settlement.deadline + 86_400,
+    };
+
+    await expect(
+      settle(fixture.escrow, fixture.attacker, substituted),
+    ).to.be.revertedWithCustomError(
+      fixture.escrow,
+      "InvalidAuthorizationNonce",
+    );
+    expect(
+      await fixture.token.authorizationState(
+        fixture.payer.address,
+        settlement.authorization.nonce,
+      ),
+    ).to.equal(false);
+
+    await expect(
+      settle(fixture.escrow, fixture.facilitator, settlement),
+    ).to.emit(fixture.escrow, "Deposited");
   });
 
   it("derives the payout wallet from the provider identity", async function () {

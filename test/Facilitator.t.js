@@ -3,7 +3,10 @@ import hardhat from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 
 import { createFacilitatorApp } from "../packages/facilitator/app.js";
-import { signReceiveAuthorization } from "./helpers.js";
+import {
+  escrowTermsNonce,
+  signReceiveAuthorization,
+} from "./helpers.js";
 
 const { ethers } = hardhat;
 
@@ -107,6 +110,14 @@ describe("Assured x402 facilitator", function () {
     const payTo = overrides.payTo ?? (await fixture.escrow.getAddress());
     const asset = overrides.asset ?? (await fixture.token.getAddress());
     const deadline = overrides.deadline ?? now + 3_600;
+    const providerAgentId =
+      overrides.providerAgentId ?? fixture.providerAgentId;
+    const nonce = escrowTermsNonce({
+      paymentId,
+      providerAgentId,
+      requestHash,
+      deadline,
+    });
     const { authorization, signature } = await signReceiveAuthorization({
       token: fixture.token,
       signer: fixture.payer,
@@ -114,6 +125,7 @@ describe("Assured x402 facilitator", function () {
       value: overrides.authorizationValue ?? amount,
       validAfter: overrides.validAfter ?? now - 1,
       validBefore: overrides.validBefore ?? now + 1_800,
+      nonce: overrides.nonce ?? nonce,
     });
 
     const requirements = {
@@ -125,7 +137,7 @@ describe("Assured x402 facilitator", function () {
       maxTimeoutSeconds: 3_600,
       extra: {
         paymentId,
-        providerAgentId: fixture.providerAgentId.toString(),
+        providerAgentId: providerAgentId.toString(),
         requestHash,
         deadline: deadline.toString(),
       },
@@ -225,6 +237,19 @@ describe("Assured x402 facilitator", function () {
     expect(body).to.deep.include({
       isValid: false,
       invalidReason: "requirements_mismatch",
+    });
+  });
+
+  it("rejects an authorization nonce not bound to the escrow terms", async function () {
+    const fixture = await deployFixture();
+    const request = await buildRequest(fixture, {
+      nonce: ethers.keccak256(ethers.toUtf8Bytes("unbound-random-nonce")),
+    });
+    const { body } = await post(fixture.app, "/verify", request);
+
+    expect(body).to.deep.include({
+      isValid: false,
+      invalidReason: "invalid_authorization_nonce",
     });
   });
 

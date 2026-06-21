@@ -4,7 +4,7 @@ import {
   encodePaymentSignatureHeader,
 } from "@x402/core/http";
 import { PaymentRequiredSchema } from "@x402/core/schemas";
-import { getAddress, hexlify, randomBytes } from "ethers";
+import { AbiCoder, getAddress, keccak256 } from "ethers";
 
 const RECEIVE_WITH_AUTHORIZATION_TYPES = {
   ReceiveWithAuthorization: [
@@ -16,6 +16,21 @@ const RECEIVE_WITH_AUTHORIZATION_TYPES = {
     { name: "nonce", type: "bytes32" },
   ],
 };
+const abiCoder = AbiCoder.defaultAbiCoder();
+
+function escrowTermsNonce(extra) {
+  return keccak256(
+    abiCoder.encode(
+      ["bytes32", "uint256", "bytes32", "uint40"],
+      [
+        extra.paymentId,
+        extra.providerAgentId,
+        extra.requestHash,
+        extra.deadline,
+      ],
+    ),
+  );
+}
 
 function sameAddress(left, right) {
   try {
@@ -54,7 +69,6 @@ export async function payForResource({
   tokenVersion = "2",
   fetchImpl = fetch,
   requestInit = {},
-  createNonce = () => hexlify(randomBytes(32)),
 }) {
   if (!url || !signer || chainId === undefined || !tokenAddress) {
     throw new Error("buyer dependencies are incomplete");
@@ -108,7 +122,7 @@ export async function payForResource({
     value: accepted.amount,
     validAfter: String(Math.max(0, now - 1)),
     validBefore: String(now + accepted.maxTimeoutSeconds),
-    nonce: createNonce(),
+    nonce: escrowTermsNonce(accepted.extra),
   };
   const signature = await signer.signTypedData(
     {

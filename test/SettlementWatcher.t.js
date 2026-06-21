@@ -3,7 +3,10 @@ import hardhat from "hardhat";
 import { time } from "@nomicfoundation/hardhat-network-helpers";
 
 import { createSettlementWatcher } from "../packages/settlement/watcher.js";
-import { signReceiveAuthorization } from "./helpers.js";
+import {
+  escrowTermsNonce,
+  signReceiveAuthorization,
+} from "./helpers.js";
 
 const { ethers } = hardhat;
 
@@ -68,6 +71,7 @@ describe("Settlement watcher", function () {
     const now = await time.latest();
     const paymentId = ethers.keccak256(ethers.toUtf8Bytes("watcher-payment"));
     const requestHash = ethers.keccak256(ethers.toUtf8Bytes("watcher-request"));
+    const deadline = now + 7_200;
     const { authorization, signature } = await signReceiveAuthorization({
       token,
       signer: payer,
@@ -75,6 +79,12 @@ describe("Settlement watcher", function () {
       value: 1_000_000n,
       validAfter: now - 1,
       validBefore: now + 1_800,
+      nonce: escrowTermsNonce({
+        paymentId,
+        providerAgentId: 1n,
+        requestHash,
+        deadline,
+      }),
     });
     await escrow.connect(facilitator).settleAndRecord(
       authorization.from,
@@ -88,7 +98,7 @@ describe("Settlement watcher", function () {
       paymentId,
       1n,
       requestHash,
-      now + 7_200,
+      deadline,
     );
     await validation
       .connect(agentOwner)

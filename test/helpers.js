@@ -13,6 +13,20 @@ const RECEIVE_WITH_AUTHORIZATION_TYPES = {
   ],
 };
 
+export function escrowTermsNonce({
+  paymentId,
+  providerAgentId,
+  requestHash,
+  deadline,
+}) {
+  return ethers.keccak256(
+    ethers.AbiCoder.defaultAbiCoder().encode(
+      ["bytes32", "uint256", "bytes32", "uint40"],
+      [paymentId, providerAgentId, requestHash, deadline],
+    ),
+  );
+}
+
 export async function signReceiveAuthorization({
   token,
   signer,

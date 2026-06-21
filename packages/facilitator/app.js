@@ -1,5 +1,11 @@
 import { PaymentPayloadSchema, PaymentRequirementsSchema } from "@x402/core/schemas";
-import { getAddress, Signature, verifyTypedData } from "ethers";
+import {
+  AbiCoder,
+  getAddress,
+  keccak256,
+  Signature,
+  verifyTypedData,
+} from "ethers";
 import { Hono } from "hono";
 
 const RECEIVE_WITH_AUTHORIZATION_TYPES = {
@@ -15,6 +21,21 @@ const RECEIVE_WITH_AUTHORIZATION_TYPES = {
 
 const UINT40_MAX = (1n << 40n) - 1n;
 const ZERO_BYTES32 = `0x${"00".repeat(32)}`;
+const abiCoder = AbiCoder.defaultAbiCoder();
+
+function escrowTermsNonce({
+  paymentId,
+  providerAgentId,
+  requestHash,
+  deadline,
+}) {
+  return keccak256(
+    abiCoder.encode(
+      ["bytes32", "uint256", "bytes32", "uint40"],
+      [paymentId, providerAgentId, requestHash, deadline],
+    ),
+  );
+}
 
 class InvalidPaymentError extends Error {
   constructor(reason, message) {
@@ -233,6 +254,12 @@ export function createFacilitatorApp({
       }
       if (value === 0n || value !== amount) {
         invalid("invalid_authorization_value", "authorization value must equal amount");
+      }
+      if (nonce.toLowerCase() !== escrowTermsNonce(metadata).toLowerCase()) {
+        invalid(
+          "invalid_authorization_nonce",
+          "authorization nonce is not bound to the escrow terms",
+        );
       }
 
       const latestBlock = await signer.provider.getBlock("latest");

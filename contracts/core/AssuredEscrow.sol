@@ -107,6 +107,7 @@ contract AssuredEscrow is ReentrancyGuard {
     error InvalidAmount();
     error InvalidPaymentId();
     error InvalidRequestHash();
+    error InvalidAuthorizationNonce();
     error AgentWalletNotSet();
     error DeadlineNotFuture();
     error AmountTooLarge();
@@ -163,6 +164,17 @@ contract AssuredEscrow is ReentrancyGuard {
         if (requestHash == bytes32(0)) revert InvalidRequestHash();
         if (deadline <= block.timestamp) revert DeadlineNotFuture();
         if (value > type(uint96).max) revert AmountTooLarge();
+        if (
+            nonce !=
+            keccak256(
+                abi.encode(
+                    paymentId,
+                    providerAgentId,
+                    requestHash,
+                    deadline
+                )
+            )
+        ) revert InvalidAuthorizationNonce();
 
         address providerWallet = identity.getAgentWallet(providerAgentId);
         if (providerWallet == address(0)) revert AgentWalletNotSet();
