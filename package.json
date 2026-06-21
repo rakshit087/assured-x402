@@ -18,9 +18,10 @@
     "seller:honest": "node packages/seller/honest.js",
     "seller:rug": "node packages/seller/rug.js",
     "buyer": "node packages/buyer/index.js",
-    "explorer": "node packages/explorer/server.js",
+    "dashboard": "pnpm --filter @assured-x402/dashboard dev",
+    "dashboard:build": "pnpm --filter @assured-x402/dashboard build",
     "buyer:refund": "BUYER_MODE=refund BUYER_SELLER_URL=http://127.0.0.1:3002/api/summarize?text=Quarterly%20results node packages/buyer/index.js",
-    "services": "concurrently -n facilitator,honest,rug,settlement,explorer -c blue,green,red,yellow,magenta \"pnpm run facilitator\" \"pnpm run seller:honest\" \"pnpm run seller:rug\" \"pnpm run settlement\" \"pnpm run explorer\"",
+    "services": "concurrently -n facilitator,honest,rug,settlement,dashboard -c blue,green,red,yellow,magenta \"pnpm run facilitator\" \"pnpm run seller:honest\" \"pnpm run seller:rug\" \"pnpm run settlement\" \"pnpm run dashboard\"",
     "demo": "node scripts/demo.js"
   },
   "devDependencies": {
