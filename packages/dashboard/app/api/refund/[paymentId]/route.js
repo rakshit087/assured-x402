@@ -29,11 +29,21 @@ export async function GET(_request, { params }) {
         status: "active",
       });
       await advanceTime(ctx, deadline - (await chainNow(ctx)) + 5);
+      await out.step({
+        key: "deadline",
+        label: "⏩ Fast-forwarded past the delivery deadline",
+        status: "done",
+      });
     } else {
       await out.step({
         key: "deadline",
         label: "Checking the delivery deadline…",
         status: "active",
+      });
+      await out.step({
+        key: "deadline",
+        label: "Delivery deadline confirmed passed — refund unlocked",
+        status: "done",
       });
     }
 

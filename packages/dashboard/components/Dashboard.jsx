@@ -212,7 +212,17 @@ export default function Dashboard() {
 
   const refund = useCallback(
     (paymentId, provider) => {
-      setTheater((t) => (t ? { ...t, result: { kind: "refunding" } } : t));
+      setTheater((t) =>
+        t
+          ? { ...t, result: { kind: "refunding" } }
+          : {
+              title: `Claiming refund`,
+              sub: `Reclaiming escrowed funds · agent #${provider.agentId ?? provider.name}`,
+              steps: [],
+              result: { kind: "refunding" },
+              provider,
+            },
+      );
       log(`Reclaiming escrowed funds from ${provider.name}…`);
       const es = new EventSource(`/api/refund/${paymentId}`);
       esRef.current = es;
@@ -595,6 +605,23 @@ export default function Dashboard() {
                   </div>
                   {countdown}
                 </div>
+                {life === "REFUNDABLE" && (
+                  <div className="pay-actions">
+                    <button
+                      className="btn warn"
+                      onClick={() => {
+                        const agent = agents.find((a) => a.providerAgentId === p.providerAgentId);
+                        const provider = {
+                          name: agent?.name ?? `Agent #${p.providerAgentId}`,
+                          agentId: p.providerAgentId,
+                        };
+                        refund(p.paymentId, provider);
+                      }}
+                    >
+                      Claim refund →
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })
