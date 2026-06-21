@@ -44,8 +44,8 @@ module.exports = {
     hardhat: {
       chainId: 31337,
       mining:
-        process.env.NODE_INTERVAL_MINING === "1"
-          ? { auto: true, interval: 1000 }
+        process.env.NODE_INTERVAL_MINING === "10"
+          ? { auto: true, interval: 10000 }
           : { auto: true },
     },
     localhost: {
