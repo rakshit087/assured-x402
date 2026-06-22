@@ -77,6 +77,13 @@ const PROMPTS = [
 export default function McpPage() {
   return (
     <div className="wrap">
+      <div className="wip-banner">
+        <span className="wip-dot" />
+        <span>
+          <strong>Work in Progress</strong> — this page documents a package that
+          is not yet published to npm.{" "}
+        </span>
+      </div>
       <div className="page-hero">
         <div className="section-label" style={{ marginTop: 0 }}>
           MCP server
@@ -189,18 +196,25 @@ export default function McpPage() {
             path to a JSON manifest
           </li>
           <li>
-            <code className="icode">./deployments/&lt;NETWORK_NAME&gt;.json</code>{" "}
+            <code className="icode">
+              ./deployments/&lt;NETWORK_NAME&gt;.json
+            </code>{" "}
             relative to cwd — used in-repo during development
           </li>
           <li>
-            <code className="icode">GET &lt;DASHBOARD_URL&gt;/api/manifest</code>{" "}
+            <code className="icode">
+              GET &lt;DASHBOARD_URL&gt;/api/manifest
+            </code>{" "}
             — the default for installed / hosted use
           </li>
         </ol>
         <p className="mcp-note">
-          <strong>DASHBOARD_URL is the only thing that connects you to a
-          specific deployment.</strong> Point it at your hosted dashboard and
-          the server bootstraps from there.
+          <strong>
+            DASHBOARD_URL is the only thing that connects you to a specific
+            deployment.
+          </strong>{" "}
+          Point it at your hosted dashboard and the server bootstraps from
+          there.
         </p>
       </div>
 
