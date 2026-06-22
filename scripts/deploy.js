@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 
 import hardhat from "hardhat";
@@ -7,6 +7,8 @@ const { ethers, network } = hardhat;
 
 const LOCAL_NETWORKS = new Set(["hardhat", "localhost"]);
 const DEFAULT_LOCAL_BUYER_BALANCE = 1_000n * 10n ** 6n;
+const TEST_NETWORKS = new Set(["hardhat", "localhost", "fuji"]);
+const FUJI_USDC_ADDRESS = "0x5425890298aed601595a70ab815c96711a31bc65";
 
 function readFeeBps() {
   const feeBps = Number.parseInt(process.env.FEE_BPS ?? "100", 10);
@@ -35,16 +37,26 @@ async function deploy(name, constructorArgs = []) {
   };
 }
 
-async function resolveUsdc(isLocal, buyer) {
-  if (isLocal) {
+async function resolveUsdc(isLocal, buyerAddress) {
+  const useMockUsdc =
+    isLocal || process.env.USE_MOCK_USDC?.trim().toLowerCase() === "1";
+
+  if (useMockUsdc) {
+    if (!TEST_NETWORKS.has(network.name)) {
+      throw new Error("MockUSDC may only be deployed on local networks or Fuji");
+    }
+    if (!ethers.isAddress(buyerAddress)) {
+      throw new Error("A valid buyer address is required when using MockUSDC");
+    }
+
     const deployment = await deploy("MockUSDC");
     const transaction = await deployment.contract.mint(
-      buyer.address,
+      buyerAddress,
       DEFAULT_LOCAL_BUYER_BALANCE,
     );
     await transaction.wait();
     console.log(
-      `Funded local buyer ${buyer.address} with ${ethers.formatUnits(
+      `Funded buyer ${buyerAddress} with ${ethers.formatUnits(
         DEFAULT_LOCAL_BUYER_BALANCE,
         6,
       )} USDC`,
@@ -56,7 +68,9 @@ async function resolveUsdc(isLocal, buyer) {
     };
   }
 
-  const address = process.env.USDC_ADDRESS;
+  const address =
+    process.env.USDC_ADDRESS ||
+    (network.name === "fuji" ? FUJI_USDC_ADDRESS : null);
   if (!ethers.isAddress(address)) {
     throw new Error(
       "USDC_ADDRESS must be set to a valid token address for non-local deployments",
@@ -68,17 +82,50 @@ async function resolveUsdc(isLocal, buyer) {
     throw new Error(`USDC_ADDRESS has no deployed bytecode: ${address}`);
   }
 
-  console.log(`USDC: ${address} (existing contract)`);
+  const token = new ethers.Contract(
+    address,
+    [
+      "function name() view returns (string)",
+      "function version() view returns (string)",
+      "function decimals() view returns (uint8)",
+      "function authorizationState(address,bytes32) view returns (bool)",
+    ],
+    ethers.provider,
+  );
+  const [tokenName, tokenVersion, decimals] = await Promise.all([
+    token.name(),
+    token.version(),
+    token.decimals(),
+  ]);
+  await token.authorizationState(
+    "0x0000000000000000000000000000000000000001",
+    ethers.ZeroHash,
+  );
+  const expectedName = process.env.USDC_EIP712_NAME ?? "USD Coin";
+  const expectedVersion = process.env.USDC_EIP712_VERSION ?? "2";
+  if (tokenName !== expectedName || tokenVersion !== expectedVersion) {
+    throw new Error(
+      `USDC EIP-712 domain mismatch: expected ${expectedName} v${expectedVersion}, ` +
+        `received ${tokenName} v${tokenVersion}`,
+    );
+  }
+  if (decimals !== 6n) {
+    throw new Error(`USDC must use 6 decimals; received ${decimals}`);
+  }
+
+  console.log(
+    `USDC: ${address} (${tokenName}, version ${tokenVersion}, ${decimals} decimals)`,
+  );
   return {
-    contract: await ethers.getContractAt("IERC20", address),
+    contract: token,
     address,
     transactionHash: null,
     isMock: false,
   };
 }
 
-async function provisionLocalProvider(identity, provider, label = "provider") {
-  const registerTransaction = await identity.connect(provider)["register()"]();
+async function provisionProvider(identity, owner, provider, label = "provider") {
+  const registerTransaction = await identity.connect(owner)["register()"]();
   await registerTransaction.wait();
   const agentId = await identity.totalAgents();
   const chain = await ethers.provider.getNetwork();
@@ -105,12 +152,39 @@ async function provisionLocalProvider(identity, provider, label = "provider") {
     },
   );
   const bindTransaction = await identity
-    .connect(provider)
+    .connect(owner)
     .setAgentWallet(agentId, provider.address, deadline, signature);
   await bindTransaction.wait();
 
-  console.log(`Local ${label} agent: ${agentId} (${provider.address})`);
+  console.log(`${label} agent: ${agentId} (${provider.address})`);
   return { agentId: agentId.toString(), wallet: provider.address };
+}
+
+async function persistAgentIds(providerAgentId, rugProviderAgentId) {
+  const envPath = path.resolve(".env");
+  let contents;
+  try {
+    contents = await readFile(envPath, "utf8");
+  } catch (error) {
+    if (error.code === "ENOENT") return;
+    throw error;
+  }
+
+  const values = {
+    PROVIDER_AGENT_ID: providerAgentId,
+    RUG_PROVIDER_AGENT_ID: rugProviderAgentId,
+  };
+  for (const [key, value] of Object.entries(values)) {
+    const pattern = new RegExp(`^${key}=.*$`, "m");
+    if (pattern.test(contents)) {
+      contents = contents.replace(pattern, `${key}=${value}`);
+    } else {
+      contents += `${contents.endsWith("\n") ? "" : "\n"}${key}=${value}\n`;
+    }
+  }
+
+  await writeFile(envPath, contents);
+  console.log(`Updated provider agent IDs in ${envPath}`);
 }
 
 async function main() {
@@ -130,18 +204,44 @@ async function main() {
   console.log(`Fee receiver: ${feeReceiver}`);
   console.log(`Fee: ${feeBps} bps`);
 
-  const usdc = await resolveUsdc(isLocal, buyer);
+  const buyerSigner = isLocal
+    ? buyer
+    : process.env.BUYER_PRIVATE_KEY
+      ? new ethers.Wallet(process.env.BUYER_PRIVATE_KEY, ethers.provider)
+      : null;
+  if (!buyerSigner) {
+    throw new Error("BUYER_PRIVATE_KEY is required for non-local deployments");
+  }
+
+  const providerSigner = isLocal
+    ? localProvider
+    : process.env.SELLER_PRIVATE_KEY
+      ? new ethers.Wallet(process.env.SELLER_PRIVATE_KEY, ethers.provider)
+      : null;
+  if (!providerSigner) {
+    throw new Error("SELLER_PRIVATE_KEY is required for non-local deployments");
+  }
+
+  const rugProviderSigner = isLocal
+    ? localRugProvider
+    : process.env.RUG_SELLER_PRIVATE_KEY
+      ? new ethers.Wallet(process.env.RUG_SELLER_PRIVATE_KEY, ethers.provider)
+      : providerSigner;
+
+  const usdc = await resolveUsdc(isLocal, buyerSigner.address);
   const identity = await deploy("IdentityRegistry");
-  const provider = isLocal
-    ? await provisionLocalProvider(identity.contract, localProvider, "provider")
-    : null;
-  const rugProvider = isLocal
-    ? await provisionLocalProvider(
-        identity.contract,
-        localRugProvider,
-        "rug provider",
-      )
-    : null;
+  const provider = await provisionProvider(
+    identity.contract,
+    deployer,
+    providerSigner,
+    "provider",
+  );
+  const rugProvider = await provisionProvider(
+    identity.contract,
+    deployer,
+    rugProviderSigner,
+    "rug provider",
+  );
   const reputation = await deploy("ReputationRegistry", [identity.address]);
   const validation = await deploy("ValidationRegistry", [identity.address]);
   const tierLens = await deploy("ReputationTierLens", [reputation.address]);
@@ -159,7 +259,7 @@ async function main() {
     chainId: chain.chainId.toString(),
     deployedAt: new Date().toISOString(),
     deployer: deployer.address,
-    buyer: isLocal ? buyer.address : null,
+    buyer: buyerSigner.address,
     provider,
     rugProvider,
     feeReceiver,
@@ -167,7 +267,7 @@ async function main() {
     contracts: {
       usdc: {
         address: usdc.address,
-        contract: usdc.isMock ? "MockUSDC" : "IERC20",
+        contract: usdc.isMock ? "MockUSDC" : "USDC",
         deploymentTransaction: usdc.transactionHash,
       },
       identityRegistry: {
@@ -197,6 +297,7 @@ async function main() {
   const manifestPath = path.join(deploymentsDirectory, `${network.name}.json`);
   await mkdir(deploymentsDirectory, { recursive: true });
   await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
+  await persistAgentIds(provider.agentId, rugProvider.agentId);
 
   console.log(`Deployment manifest: ${manifestPath}`);
 }
